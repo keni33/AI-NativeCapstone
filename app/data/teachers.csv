@@ -1,0 +1,6 @@
+id,name,days,first_period,last_period
+T1,Mr. Adebayo,Mon|Tue|Wed|Thu|Fri,1,6
+T2,Mrs. Okafor,Mon|Tue|Wed,1,8
+T3,Dr. Musa,Tue|Wed|Thu,2,6
+T4,Ms. Eze,Mon|Tue|Wed|Thu|Fri,3,8
+T5,Mr. Bello,Mon|Fri,1,4

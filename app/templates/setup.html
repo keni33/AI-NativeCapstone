@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Setup - Hall Scheduler{% endblock %}
+{% block content %}
+<h1>Halls, teachers and courses</h1>
+<p class="muted">These are the inputs the solver works from. Changes apply the next time you run Auto-schedule.</p>
+<form method="post" action="/setup/reset" class="inline"><button class="btn">Restore sample data</button></form>
+
+<section class="card">
+  <h2>Halls</h2>
+  <table>
+    <tr><th>Name</th><th>Seats</th><th></th></tr>
+    {% for h in p.halls.values() %}
+      <tr><td>{{ h.name }}</td><td>{{ h.capacity }}</td>
+        <td><form method="post" action="/setup/delete/hall/{{ h.id }}"><button class="link danger">Delete</button></form></td></tr>
+    {% endfor %}
+  </table>
+  <form method="post" action="/setup/halls" class="row">
+    <label>Name <input name="name" required></label>
+    <label>Seats <input name="capacity" type="number" min="1" required></label>
+    <button class="btn primary">Add hall</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Teachers</h2>
+  <table>
+    <tr><th>Name</th><th>Days</th><th>Periods</th><th></th></tr>
+    {% for row in teacher_rows %}
+      <tr><td>{{ row.t.name }}</td><td>{{ row.days }}</td><td>{{ row.periods }}</td>
+        <td><form method="post" action="/setup/delete/teacher/{{ row.t.id }}"><button class="link danger">Delete</button></form></td></tr>
+    {% endfor %}
+  </table>
+  <form method="post" action="/setup/teachers" class="row">
+    <label>Name <input name="name" required></label>
+    <fieldset><legend>Available days</legend>
+      {% for d in p.day_names %}<label class="check"><input type="checkbox" name="days" value="{{ loop.index0 }}" checked> {{ d }}</label>{% endfor %}
+    </fieldset>
+    <label>From period <input name="first_period" type="number" min="1" max="{{ p.n_periods }}" value="1" required></label>
+    <label>To period <input name="last_period" type="number" min="1" max="{{ p.n_periods }}" value="{{ p.n_periods }}" required></label>
+    <button class="btn primary">Add teacher</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Courses</h2>
+  <table>
+    <tr><th>Course</th><th>Teacher</th><th>Students</th><th>Sessions a week</th><th></th></tr>
+    {% for c in p.courses.values() %}
+      <tr><td>{{ c.name }}</td><td>{{ p.teachers[c.teacher_id].name }}</td><td>{{ c.size }}</td><td>{{ c.sessions_per_week }}</td>
+        <td><form method="post" action="/setup/delete/course/{{ c.id }}"><button class="link danger">Delete</button></form></td></tr>
+    {% endfor %}
+  </table>
+  <form method="post" action="/setup/courses" class="row">
+    <label>Name <input name="name" required></label>
+    <label>Teacher
+      <select name="teacher_id" required>{% for t in p.teachers.values() %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select>
+    </label>
+    <label>Students <input name="size" type="number" min="1" required></label>
+    <label>Sessions a week <input name="sessions" type="number" min="1" max="{{ p.n_days }}" value="1" required></label>
+    <button class="btn primary">Add course</button>
+  </form>
+</section>
+{% endblock %}

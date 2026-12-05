@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Hall Scheduler{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Hall Scheduler</a>
+    <nav>
+      <a href="/" class="{{ 'on' if active == 'timetable' }}">Timetable</a>
+      <a href="/conflicts" class="{{ 'on' if active == 'conflicts' }}">Conflicts
+        {% if conflict_count %}<span class="badge">{{ conflict_count }}</span>{% endif %}</a>
+      <a href="/setup" class="{{ 'on' if active == 'setup' }}">Setup</a>
+    </nav>
+  </header>
+
+  <main>
+    {# Flash message sent by the last POST (see back() in routes.py). Jinja auto-escapes it. #}
+    {% if msg %}<div class="flash {{ level }}" role="status">{{ msg }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

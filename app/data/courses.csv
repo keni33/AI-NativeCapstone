@@ -1,0 +1,11 @@
+id,name,teacher_id,size,sessions_per_week
+C1,Mathematics,T1,150,3
+C2,English Language,T2,110,3
+C3,Physics,T3,70,2
+C4,Chemistry Lab,T4,35,2
+C5,Biology,T3,75,2
+C6,Computer Science,T4,38,3
+C7,Economics,T2,100,2
+C8,Civic Education,T1,180,1
+C9,Literature Seminar,T4,28,2
+C10,Further Maths,T5,25,3

@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Timetable - Hall Scheduler{% endblock %}
+{% block content %}
+
+<section class="stats">
+  <div><b>{{ stats.placed }}</b> of {{ stats.total }} sessions placed</div>
+  <div><b>{{ stats.utilisation }}%</b> of hall time used</div>
+  <div><b>{{ stats.full_blocks }}</b> full (red) blocks this week</div>
+  {% if result %}<div class="muted">Last solve: {{ result.steps }} search steps in {{ '%.2f' % result.elapsed }}s</div>{% endif %}
+</section>
+
+<section class="toolbar">
+  <div class="daytabs" role="tablist">
+    {% for name in day_names %}
+      <a class="tab{{ ' on' if loop.index0 == day }}" href="/?day={{ loop.index0 }}">{{ name }}</a>
+    {% endfor %}
+  </div>
+  <form method="post" action="/solve">
+    <input type="hidden" name="day" value="{{ day }}">
+    <button class="btn primary">Auto-schedule</button>
+  </form>
+  <a class="btn" href="/export/timetable.csv">Download CSV</a>
+</section>
+
+<ul class="legend">
+  <li><span class="swatch free"></span> Free - click to book</li>
+  <li><span class="swatch scheduled"></span> Booked - a class is scheduled</li>
+  <li><span class="swatch full blinking"></span> Full - hall is {{ full_pct }}% or more occupied</li>
+</ul>
+
+{# ---------- the seat map ----------
+   One row per hall, one block per period. An "aisle" gap splits the day in half,
+   like the aisle on an airline seat map (it also marks the middle-of-day break). #}
+{% set aisle = (n_periods // 2) if n_periods >= 4 else 0 %}
+<div class="seatwrap">
+  <div class="seatmap" style="grid-template-columns: 150px {{ 'minmax(0,1fr) ' * aisle }}{{ '22px ' if aisle else '' }}{{ 'minmax(0,1fr) ' * (n_periods - aisle) }}">
+
+    <div class="corner">{{ day_names[day] }}</div>
+    {% for label in period_labels %}
+      {% if aisle and loop.index0 == aisle %}<div class="aisle"></div>{% endif %}
+      <div class="phead"><b>Period {{ loop.index }}</b><span>{{ label }}</span></div>
+    {% endfor %}
+
+    {% for row in rows %}
+      <div class="hall"><b>{{ row.hall.name }}</b><span>{{ row.hall.capacity }} seats</span></div>
+      {% for cell in row.cells %}
+        {% if aisle and loop.index0 == aisle %}<div class="aisle"></div>{% endif %}
+        <button type="button" class="block {{ cell.state.value }}"
+          data-state="{{ cell.state.value }}"
+          data-hall="{{ cell.hall.id }}" data-hall-name="{{ cell.hall.name }}"
+          data-capacity="{{ cell.capacity }}"
+          data-day="{{ cell.slot.day }}" data-period="{{ cell.slot.period }}"
+          data-when="{{ day_names[cell.slot.day] }} {{ period_labels[cell.slot.period] }}"
+          data-course-id="{{ cell.course_id or '' }}" data-course="{{ cell.course_name or '' }}"
+          data-session="{{ cell.session_no if cell.session_no is not none else '' }}"
+          data-teacher="{{ cell.teacher_name or '' }}" data-students="{{ cell.attendees }}"
+          data-pinned="{{ 1 if cell.pinned else 0 }}"
+          aria-label="{{ cell.hall.name }}, {{ period_labels[cell.slot.period] }}: {{ cell.label }}{% if cell.course_name %}, {{ cell.course_name }}{% endif %}">
+          <span class="code">{{ cell.course_id or '+' }}</span>
+          <span class="seats">{% if cell.course_id %}{{ cell.attendees }}/{{ cell.capacity }} seats{% else %}{{ cell.capacity }} seats{% endif %}</span>
+          {# The text tag means colour is never the ONLY signal (helps colour-blind users). #}
+          <span class="tag">{{ cell.label }}</span>
+        </button>
+      {% endfor %}
+    {% endfor %}
+  </div>
+</div>
+
+{# ---------- booking dialog (opens when a green block is clicked) ---------- #}
+<dialog id="bookDialog">
+  <form method="post" action="/book">
+    <h3>Book <span id="bookWhen"></span></h3>
+    <p class="muted" id="bookHall"></p>
+    <input type="hidden" name="hall_id" id="bookHallId">
+    <input type="hidden" name="day" id="bookDay">
+    <input type="hidden" name="period" id="bookPeriod">
+    {% if bookable %}
+      <label>Course
+        <select name="course_id" id="bookCourse">
+          {% for c, left in bookable %}
+            <option value="{{ c.id }}" data-size="{{ c.size }}">{{ c.name }} - {{ c.size }} students, {{ left }} session{{ 's' if left != 1 }} left</option>
+          {% endfor %}
+        </select>
+      </label>
+      <p class="muted small">Courses too big for this hall are greyed out. The server re-checks every rule anyway.</p>
+      <div class="actions">
+        <button class="btn primary">Book this block</button>
+        <button type="button" class="btn" data-close>Close</button>
+      </div>
+    {% else %}
+      <p>Every course already has all of its sessions scheduled.</p>
+      <div class="actions"><button type="button" class="btn" data-close>Close</button></div>
+    {% endif %}
+  </form>
+</dialog>
+
+{# ---------- details dialog (opens when a yellow or red block is clicked) ---------- #}
+<dialog id="infoDialog">
+  <form method="post" action="/cancel">
+    <h3 id="infoCourse"></h3>
+    <dl>
+      <dt>When</dt><dd id="infoWhen"></dd>
+      <dt>Hall</dt><dd id="infoHall"></dd>
+      <dt>Teacher</dt><dd id="infoTeacher"></dd>
+      <dt>Seats</dt><dd id="infoSeats"></dd>
+      <dt>Booked by</dt><dd id="infoBy"></dd>
+    </dl>
+    <input type="hidden" name="course_id" id="infoCourseId">
+    <input type="hidden" name="session_no" id="infoSession">
+    <input type="hidden" name="day" id="infoDay">
+    <div class="actions">
+      <button class="btn danger">Cancel this booking</button>
+      <button type="button" class="btn" data-close>Close</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  // Vanilla JS, no libraries. Every block carries its facts in data-* attributes
+  // (filled in by Jinja above), so the click handler never needs to ask the server.
+  const bookDlg = document.getElementById('bookDialog');
+  const infoDlg = document.getElementById('infoDialog');
+  const $ = (id) => document.getElementById(id);
+
+  document.querySelectorAll('.block').forEach((block) => {
+    block.addEventListener('click', () => {
+      const d = block.dataset;
+      if (d.state === 'free') {
+        $('bookWhen').textContent = d.when;
+        $('bookHall').textContent = d.hallName + ' - ' + d.capacity + ' seats';
+        $('bookHallId').value = d.hall;
+        $('bookDay').value = d.day;
+        $('bookPeriod').value = d.period;
+        const select = $('bookCourse');
+        if (select) {
+          // Grey out courses that cannot fit, and pre-select the first one that does.
+          let firstFit = null;
+          for (const option of select.options) {
+            option.disabled = Number(option.dataset.size) > Number(d.capacity);
+            if (!option.disabled && firstFit === null) firstFit = option.value;
+          }
+          if (firstFit !== null) select.value = firstFit;
+        }
+        bookDlg.showModal();
+      } else {
+        $('infoCourse').textContent = d.course;
+        $('infoWhen').textContent = d.when;
+        $('infoHall').textContent = d.hallName;
+        $('infoTeacher').textContent = d.teacher;
+        $('infoSeats').textContent = d.students + ' of ' + d.capacity + (d.state === 'full' ? ' (full)' : '');
+        $('infoBy').textContent = d.pinned === '1' ? 'You (manual booking)' : 'Auto-scheduler';
+        $('infoCourseId').value = d.courseId;
+        $('infoSession').value = d.session;
+        $('infoDay').value = d.day;
+        infoDlg.showModal();
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-close]').forEach((btn) =>
+    btn.addEventListener('click', () => btn.closest('dialog').close()));
+</script>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Conflicts - Hall Scheduler{% endblock %}
+{% block content %}
+<h1>Conflict report</h1>
+
+{% if not solved %}
+  <p class="empty">Nothing to report yet. Run <a href="/">Auto-schedule</a> first, then any session that cannot be placed will show up here with the reasons.</p>
+{% elif not items %}
+  <p class="empty">Every session is on the timetable with no clashes.</p>
+{% else %}
+  <p class="muted">These sessions are not on the timetable. Suggestions are proposals only: each one is re-checked against every rule when you apply it.</p>
+  <p><a class="btn" href="/export/conflicts.csv">Download CSV</a></p>
+
+  {% for item in items %}
+    <article class="card">
+      <h2>{{ item.course.name }} <span class="muted">session {{ item.conflict.session[1] + 1 }} of {{ item.course.sessions_per_week }}</span></h2>
+      <p class="muted">{{ item.teacher.name }} - {{ item.course.size }} students</p>
+
+      <h3>Why it could not be placed</h3>
+      <ul>{% for reason in item.conflict.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+
+      {% if item.suggestions %}
+        <h3>Smallest fixes</h3>
+        {% for s, fields in item.suggestions %}
+          <form method="post" action="/repair/apply" class="suggestion">
+            {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+            <p>{{ s.summary }} <span class="muted">({{ s.changes }} change{{ 's' if s.changes != 1 }})</span></p>
+            <button class="btn primary">Apply this fix</button>
+          </form>
+        {% endfor %}
+      {% elif not item.conflict.options %}
+        <p class="muted">No single small change fixes this one. It needs a bigger change to the inputs, for example another hall or more teacher hours.</p>
+      {% endif %}
+    </article>
+  {% endfor %}
+{% endif %}
+{% endblock %}
