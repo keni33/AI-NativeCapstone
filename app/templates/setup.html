@@ -1,17 +1,26 @@
 {% extends "base.html" %}
 {% block title %}Setup - Hall Scheduler{% endblock %}
 {% block content %}
-<h1>Halls, teachers and courses</h1>
-<p class="muted">These are the inputs the solver works from. Changes apply the next time you run Auto-schedule.</p>
+<h1>Halls, staff and courses</h1>
+<p class="muted">The inputs the scheduler works from. You can add, edit and delete each one. If an edit makes an existing booking impossible (a smaller hall, shorter hours), that booking is released and you are told.</p>
 <form method="post" action="/setup/reset" class="inline"><button class="btn">Restore sample data</button></form>
 
 <section class="card">
   <h2>Halls</h2>
   <table>
-    <tr><th>Name</th><th>Seats</th><th></th></tr>
+    <tr><th>Name</th><th>Seats</th><th>Actions</th></tr>
     {% for h in p.halls.values() %}
       <tr><td>{{ h.name }}</td><td>{{ h.capacity }}</td>
-        <td><form method="post" action="/setup/delete/hall/{{ h.id }}"><button class="link danger">Delete</button></form></td></tr>
+        <td class="acts">
+          <details class="edit"><summary>Edit</summary>
+            <form method="post" action="/setup/edit/hall/{{ h.id }}" class="row">
+              <label>Name <input name="name" value="{{ h.name }}" required></label>
+              <label>Seats <input name="capacity" type="number" min="1" value="{{ h.capacity }}" required></label>
+              <button class="btn primary">Save</button>
+            </form>
+          </details>
+          <form method="post" action="/setup/delete/hall/{{ h.id }}"><button class="link danger">Delete</button></form>
+        </td></tr>
     {% endfor %}
   </table>
   <form method="post" action="/setup/halls" class="row">
@@ -22,12 +31,25 @@
 </section>
 
 <section class="card">
-  <h2>Teachers</h2>
+  <h2>Staff</h2>
   <table>
-    <tr><th>Name</th><th>Days</th><th>Periods</th><th></th></tr>
+    <tr><th>Name</th><th>Days</th><th>Periods</th><th>Actions</th></tr>
     {% for row in teacher_rows %}
       <tr><td>{{ row.t.name }}</td><td>{{ row.days }}</td><td>{{ row.periods }}</td>
-        <td><form method="post" action="/setup/delete/teacher/{{ row.t.id }}"><button class="link danger">Delete</button></form></td></tr>
+        <td class="acts">
+          <details class="edit"><summary>Edit</summary>
+            <form method="post" action="/setup/edit/teacher/{{ row.t.id }}" class="row">
+              <label>Name <input name="name" value="{{ row.t.name }}" required></label>
+              <fieldset><legend>Available days</legend>
+                {% for d in p.day_names %}<label class="check"><input type="checkbox" name="days" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in row.day_ids }}> {{ d }}</label>{% endfor %}
+              </fieldset>
+              <label>From period <input name="first_period" type="number" min="1" max="{{ p.n_periods }}" value="{{ row.first }}" required></label>
+              <label>To period <input name="last_period" type="number" min="1" max="{{ p.n_periods }}" value="{{ row.last }}" required></label>
+              <button class="btn primary">Save</button>
+            </form>
+          </details>
+          <form method="post" action="/setup/delete/teacher/{{ row.t.id }}"><button class="link danger">Delete</button></form>
+        </td></tr>
     {% endfor %}
   </table>
   <form method="post" action="/setup/teachers" class="row">
@@ -37,22 +59,38 @@
     </fieldset>
     <label>From period <input name="first_period" type="number" min="1" max="{{ p.n_periods }}" value="1" required></label>
     <label>To period <input name="last_period" type="number" min="1" max="{{ p.n_periods }}" value="{{ p.n_periods }}" required></label>
-    <button class="btn primary">Add teacher</button>
+    <button class="btn primary">Add staff member</button>
   </form>
 </section>
 
 <section class="card">
-  <h2>Courses</h2>
+  <h2>Courses and bookings</h2>
   <table>
-    <tr><th>Course</th><th>Teacher</th><th>Students</th><th>Sessions a week</th><th></th></tr>
+    <tr><th>Name</th><th>Staff</th><th>Students</th><th>Sessions a week</th><th>Actions</th></tr>
     {% for c in p.courses.values() %}
-      <tr><td>{{ c.name }}</td><td>{{ p.teachers[c.teacher_id].name }}</td><td>{{ c.size }}</td><td>{{ c.sessions_per_week }}</td>
-        <td><form method="post" action="/setup/delete/course/{{ c.id }}"><button class="link danger">Delete</button></form></td></tr>
+      <tr><td>{{ c.name }}{% if c.one_off %} <span class="muted small">(one-off booking)</span>{% endif %}</td>
+        <td>{{ p.teachers[c.teacher_id].name }}</td><td>{{ c.size }}</td><td>{{ c.sessions_per_week }}</td>
+        <td class="acts">
+          <details class="edit"><summary>Edit</summary>
+            <form method="post" action="/setup/edit/course/{{ c.id }}" class="row">
+              <label>Name <input name="name" value="{{ c.name }}" required></label>
+              <label>Staff
+                <select name="teacher_id">{% for t in p.teachers.values() %}<option value="{{ t.id }}" {{ 'selected' if t.id == c.teacher_id }}>{{ t.name }}</option>{% endfor %}</select>
+              </label>
+              <label>Students <input name="size" type="number" min="1" value="{{ c.size }}" required></label>
+              {% if not c.one_off %}
+                <label>Sessions a week <input name="sessions" type="number" min="1" max="{{ p.n_days }}" value="{{ c.sessions_per_week }}" required></label>
+              {% endif %}
+              <button class="btn primary">Save</button>
+            </form>
+          </details>
+          <form method="post" action="/setup/delete/course/{{ c.id }}"><button class="link danger">Delete</button></form>
+        </td></tr>
     {% endfor %}
   </table>
   <form method="post" action="/setup/courses" class="row">
     <label>Name <input name="name" required></label>
-    <label>Teacher
+    <label>Staff
       <select name="teacher_id" required>{% for t in p.teachers.values() %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select>
     </label>
     <label>Students <input name="size" type="number" min="1" required></label>

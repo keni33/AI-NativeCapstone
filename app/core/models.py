@@ -43,7 +43,6 @@ class Hall:
     name: str
     capacity: int
 
-
 @dataclass(frozen=True)
 class Course:
     id: str
@@ -51,7 +50,7 @@ class Course:
     teacher_id: str
     size: int               # number of students (the "attendees")
     sessions_per_week: int
-
+    one_off: bool = False   # True = made by a one-off booking from the seat map (not a timetabled class)
 
 @dataclass(frozen=True)
 class Placement:

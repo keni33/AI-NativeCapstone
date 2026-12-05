@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from .core.advisor import RepairAdvisor, RuleBasedAdvisor, Suggestion
 from .core.exporter import conflicts_frame, timetable_frame, to_csv
 from .core.grid import FULL_THRESHOLD, build_grid, week_stats
-from .store import Store
+from .store import NEW, Store
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
@@ -39,7 +39,7 @@ def render(request: Request, name: str, store: Store, **ctx):
     """Render a page with the values every page needs (flash message, conflict badge)."""
     q = request.query_params
     base = {"msg": q.get("msg"), "level": q.get("level", "ok"),
-            "conflict_count": len(store.conflicts())}
+            "conflict_count": len(store.conflicts()), "NEW": NEW}
     return templates.TemplateResponse(request, name, {**base, **ctx})
 
 
@@ -51,7 +51,17 @@ def back(path: str, message: str, ok: bool, **params) -> RedirectResponse:
 def csv_response(text: str, filename: str) -> Response:
     return Response(text, media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+def slots_text(teacher) -> str:
+    """'0:0,0:1,1:3' - lets the booking dialog's JavaScript grey out staff who are off duty."""
+    return ",".join(f"{s.day}:{s.period}" for s in sorted(teacher.available))
 
+
+def to_int(text: str, default: int = 0) -> int:
+    """Number inputs can arrive as '' (hidden/blank); never let that become a 422 error page."""
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return default
 
 # ---- timetable (the seat map) ----
 @router.get("/", response_class=HTMLResponse)
@@ -60,18 +70,31 @@ def timetable(request: Request, day: int = 0, store: Store = Depends(get_store))
     day = max(0, min(day, p.n_days - 1))
     bookable = [(c, store.remaining_sessions(c.id)) for c in p.courses.values()
                 if store.remaining_sessions(c.id) > 0]
+    halls = sorted(p.halls.values(), key=lambda h: (-h.capacity, h.id))
     return render(request, "timetable.html", store, active="timetable", day=day,
                   day_names=p.day_names, period_labels=p.period_labels, n_periods=p.n_periods,
                   rows=build_grid(p, store.schedule, day), stats=week_stats(p, store.schedule),
-                  bookable=bookable, solved=store.solved, result=store.last_result,
-                  full_pct=round(FULL_THRESHOLD * 100))
-
+                  bookable=bookable, teachers=p.teachers, halls=halls,
+                  slots_of={t.id: slots_text(t) for t in p.teachers.values()},
+                  solved=store.solved, result=store.last_result, full_pct=round(FULL_THRESHOLD * 100))
 
 @router.post("/book")
 def book(course_id: str = Form(...), hall_id: str = Form(...), day: int = Form(...),
-         period: int = Form(...), store: Store = Depends(get_store)):
-    ok, msg = store.book(course_id, hall_id, day, period)
+         period: int = Form(...), title: str = Form(""), teacher_id: str = Form(""),
+         new_staff: str = Form(""), attendees: str = Form(""), store: Store = Depends(get_store)):
+    if course_id == NEW:       # one-off booking by any staff member
+        ok, msg = store.book_new(title, teacher_id, new_staff, to_int(attendees), hall_id, day, period)
+    else:                      # a session of an existing course
+        ok, msg = store.book(course_id, hall_id, day, period)
     return back("/", msg, ok, day=day)
+
+
+@router.post("/move")
+def move(course_id: str = Form(...), session_no: int = Form(...), hall_id: str = Form(...),
+         day: int = Form(...), period: int = Form(...), view_day: int = Form(0),
+         store: Store = Depends(get_store)):
+    ok, msg = store.move(course_id, session_no, hall_id, day, period)
+    return back("/", msg, ok, day=day if ok else view_day)     # follow the booking to its new day
 
 
 @router.post("/cancel")
@@ -95,12 +118,12 @@ def conflicts(request: Request, store: Store = Depends(get_store),
     items = []
     for c in store.conflicts():
         course = p.courses[c.session[0]]
-        # Only suggest repairs when the session is genuinely blocked (no valid option exists).
-        suggestions = [] if c.options else advisor.suggest(p, store.schedule, c.session)
         items.append({"conflict": c, "course": course, "teacher": p.teachers[course.teacher_id],
-                      "suggestions": [(s, s.to_fields()) for s in suggestions]})
-    return render(request, "conflicts.html", store, active="conflicts", items=items, solved=store.solved)
-
+                      "suggestions": [(s, s.to_fields()) for s in advisor.suggest(p, store.schedule, c.session)]})
+    waiting = [{"course": p.courses[c.session[0]], "session": c.session[1] + 1,
+                "teacher": p.teachers[p.courses[c.session[0]].teacher_id]} for c in store.waiting()]
+    return render(request, "conflicts.html", store, active="conflicts", items=items,
+                  waiting=waiting, solved=store.solved)
 
 @router.post("/repair/apply")
 async def repair_apply(request: Request, store: Store = Depends(get_store)):
@@ -121,14 +144,37 @@ def setup(request: Request, store: Store = Depends(get_store)):
     for t in p.teachers.values():
         days = sorted({s.day for s in t.available})
         periods = sorted({s.period for s in t.available})
-        teacher_rows.append({"t": t, "days": ", ".join(p.day_names[d] for d in days),
+        teacher_rows.append({"t": t, "day_ids": days,
+                             "days": ", ".join(p.day_names[d] for d in days),
+                             "first": periods[0] + 1 if periods else 1,
+                             "last": periods[-1] + 1 if periods else p.n_periods,
                              "periods": f"P{periods[0] + 1}-P{periods[-1] + 1}" if periods else "-"})
     return render(request, "setup.html", store, active="setup", p=p, teacher_rows=teacher_rows)
-
 
 @router.post("/setup/halls")
 def add_hall(name: str = Form(...), capacity: int = Form(...), store: Store = Depends(get_store)):
     ok, msg = store.add_hall(name, capacity)
+    return back("/setup", msg, ok)
+
+@router.post("/setup/edit/hall/{item_id}")
+def edit_hall(item_id: str, name: str = Form(...), capacity: int = Form(...),
+              store: Store = Depends(get_store)):
+    ok, msg = store.update_hall(item_id, name, capacity)
+    return back("/setup", msg, ok)
+
+
+@router.post("/setup/edit/teacher/{item_id}")
+def edit_teacher(item_id: str, name: str = Form(...), days: List[int] = Form([]),
+                 first_period: int = Form(...), last_period: int = Form(...),
+                 store: Store = Depends(get_store)):
+    ok, msg = store.update_teacher(item_id, name, days, first_period, last_period)
+    return back("/setup", msg, ok)
+
+
+@router.post("/setup/edit/course/{item_id}")
+def edit_course(item_id: str, name: str = Form(...), teacher_id: str = Form(...),
+                size: int = Form(...), sessions: int = Form(1), store: Store = Depends(get_store)):
+    ok, msg = store.update_course(item_id, name, teacher_id, size, sessions)
     return back("/setup", msg, ok)
 
 

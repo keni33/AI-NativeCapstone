@@ -34,7 +34,6 @@
 {% set aisle = (n_periods // 2) if n_periods >= 4 else 0 %}
 <div class="seatwrap">
   <div class="seatmap" style="grid-template-columns: 150px {{ 'minmax(0,1fr) ' * aisle }}{{ '22px ' if aisle else '' }}{{ 'minmax(0,1fr) ' * (n_periods - aisle) }}">
-
     <div class="corner">{{ day_names[day] }}</div>
     {% for label in period_labels %}
       {% if aisle and loop.index0 == aisle %}<div class="aisle"></div>{% endif %}
@@ -67,6 +66,10 @@
 </div>
 
 {# ---------- booking dialog (opens when a green block is clicked) ---------- #}
+{# ---------- booking dialog (opens when a GREEN block is clicked) ----------
+   Two modes in one form:
+     1. a ONE-OFF booking: any staff member, any event name, any head-count (the default), or
+     2. a session of a course that is already set up. #}
 <dialog id="bookDialog">
   <form method="post" action="/book">
     <h3>Book <span id="bookWhen"></span></h3>
@@ -74,73 +77,146 @@
     <input type="hidden" name="hall_id" id="bookHallId">
     <input type="hidden" name="day" id="bookDay">
     <input type="hidden" name="period" id="bookPeriod">
-    {% if bookable %}
-      <label>Course
-        <select name="course_id" id="bookCourse">
-          {% for c, left in bookable %}
-            <option value="{{ c.id }}" data-size="{{ c.size }}">{{ c.name }} - {{ c.size }} students, {{ left }} session{{ 's' if left != 1 }} left</option>
+
+    <label>What are you booking?
+      <select name="course_id" id="bookCourse">
+        <option value="{{ NEW }}">New booking - any staff, any event</option>
+        {% for c, left in bookable %}
+          <option value="{{ c.id }}" data-size="{{ c.size }}" data-slots="{{ slots_of[c.teacher_id] }}"
+                  data-label="{{ c.name }} ({{ teachers[c.teacher_id].name }}, {{ c.size }} students, {{ left }} left)">
+            {{ c.name }} ({{ teachers[c.teacher_id].name }}, {{ c.size }} students, {{ left }} left)</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    {# Shown only for "New booking". JS disables these fields while hidden so they are not submitted. #}
+    <div id="newFields" hidden>
+      <label>Event or class name <input name="title" id="bookTitle" maxlength="60" placeholder="e.g. Staff meeting"></label>
+      <label>Staff member
+        <select name="teacher_id" id="bookStaff">
+          {% for t in teachers.values() %}
+            <option value="{{ t.id }}" data-slots="{{ slots_of[t.id] }}" data-label="{{ t.name }}">{{ t.name }}</option>
           {% endfor %}
+          <option value="{{ NEW }}">+ New staff member (available all week)</option>
         </select>
       </label>
-      <p class="muted small">Courses too big for this hall are greyed out. The server re-checks every rule anyway.</p>
-      <div class="actions">
-        <button class="btn primary">Book this block</button>
-        <button type="button" class="btn" data-close>Close</button>
-      </div>
-    {% else %}
-      <p>Every course already has all of its sessions scheduled.</p>
-      <div class="actions"><button type="button" class="btn" data-close>Close</button></div>
-    {% endif %}
-  </form>
-</dialog>
+      <label id="newStaffWrap" hidden>New staff name <input name="new_staff" id="bookNewStaff" maxlength="60"></label>
+      <label>People attending <input name="attendees" id="bookAttendees" type="number" min="1" placeholder="max = hall seats"></label>
+    </div>
 
-{# ---------- details dialog (opens when a yellow or red block is clicked) ---------- #}
-<dialog id="infoDialog">
-  <form method="post" action="/cancel">
-    <h3 id="infoCourse"></h3>
-    <dl>
-      <dt>When</dt><dd id="infoWhen"></dd>
-      <dt>Hall</dt><dd id="infoHall"></dd>
-      <dt>Teacher</dt><dd id="infoTeacher"></dd>
-      <dt>Seats</dt><dd id="infoSeats"></dd>
-      <dt>Booked by</dt><dd id="infoBy"></dd>
-    </dl>
-    <input type="hidden" name="course_id" id="infoCourseId">
-    <input type="hidden" name="session_no" id="infoSession">
-    <input type="hidden" name="day" id="infoDay">
+    <p class="muted small" id="bookHint"></p>
     <div class="actions">
-      <button class="btn danger">Cancel this booking</button>
+      <button class="btn primary">Book this block</button>
       <button type="button" class="btn" data-close>Close</button>
     </div>
   </form>
 </dialog>
 
+{# ---------- details dialog (opens when a YELLOW or RED block is clicked) ----------
+   Two separate forms (HTML forbids nesting forms): Move, and Cancel. #}
+<dialog id="infoDialog">
+  <h3 id="infoCourse"></h3>
+  <dl>
+    <dt>When</dt><dd id="infoWhen"></dd>
+    <dt>Hall</dt><dd id="infoHall"></dd>
+    <dt>Staff</dt><dd id="infoTeacher"></dd>
+    <dt>Seats</dt><dd id="infoSeats"></dd>
+    <dt>Booked by</dt><dd id="infoBy"></dd>
+  </dl>
+
+  <form method="post" action="/move" class="movebox">
+    <b>Move to another hall or time</b>
+    <input type="hidden" name="course_id" id="moveCourse">
+    <input type="hidden" name="session_no" id="moveSession">
+    <input type="hidden" name="view_day" value="{{ day }}">
+    <div class="row">
+      <label>Hall
+        <select name="hall_id" id="moveHall">
+          {% for h in halls %}<option value="{{ h.id }}">{{ h.name }} ({{ h.capacity }} seats)</option>{% endfor %}
+        </select></label>
+      <label>Day
+        <select name="day" id="moveDay">
+          {% for name in day_names %}<option value="{{ loop.index0 }}">{{ name }}</option>{% endfor %}
+        </select></label>
+      <label>Period
+        <select name="period" id="movePeriod">
+          {% for label in period_labels %}<option value="{{ loop.index0 }}">Period {{ loop.index }} - {{ label }}</option>{% endfor %}
+        </select></label>
+      <button class="btn primary">Move booking</button>
+    </div>
+  </form>
+
+  <form method="post" action="/cancel" class="actions">
+    <input type="hidden" name="course_id" id="infoCourseId">
+    <input type="hidden" name="session_no" id="infoSession">
+    <input type="hidden" name="day" id="infoDay">
+    <button class="btn danger">Cancel this booking</button>
+    <button type="button" class="btn" data-close>Close</button>
+  </form>
+</dialog>
+
 <script>
   // Vanilla JS, no libraries. Every block carries its facts in data-* attributes
-  // (filled in by Jinja above), so the click handler never needs to ask the server.
-  const bookDlg = document.getElementById('bookDialog');
-  const infoDlg = document.getElementById('infoDialog');
+  // (filled in by Jinja above), so clicking never needs to ask the server anything.
+  // The SERVER still re-checks every rule on submit; this script only makes the form friendlier.
+  const NEW = "{{ NEW }}";
   const $ = (id) => document.getElementById(id);
+  const bookDlg = $('bookDialog'), infoDlg = $('infoDialog');
+  let current = null;                       // the green block that opened the booking dialog
+
+  // Grey out the <option>s that cannot work for this block, and say why.
+  function refreshOptions() {
+    const d = current.dataset, here = d.day + ':' + d.period;
+    for (const option of $('bookCourse').options) {
+      if (option.value === NEW) continue;
+      const free = option.dataset.slots.split(',').includes(here);       // staff on duty then?
+      const fits = Number(option.dataset.size) <= Number(d.capacity);    // hall big enough?
+      option.disabled = !(free && fits);
+      option.textContent = option.dataset.label + (!fits ? ' - too big for this hall' : !free ? ' - staff not available then' : '');
+    }
+    let firstStaff = null;
+    for (const option of $('bookStaff').options) {
+      if (option.value === NEW) continue;
+      const free = option.dataset.slots.split(',').includes(here);
+      option.disabled = !free;
+      option.textContent = option.dataset.label + (free ? '' : ' - not available then');
+      if (free && firstStaff === null) firstStaff = option.value;
+    }
+    $('bookStaff').value = firstStaff !== null ? firstStaff : NEW;
+    $('bookAttendees').max = d.capacity;
+    $('bookCourse').value = NEW;            // default = type your own booking; a class session is the alternative
+    syncMode();
+  }
+
+  // Show the one-off fields only in "New booking" mode (and disable them otherwise).
+  function syncMode() {
+    const oneOff = $('bookCourse').value === NEW;
+    const newStaff = oneOff && $('bookStaff').value === NEW;
+    $('newFields').hidden = !oneOff;
+    for (const el of $('newFields').querySelectorAll('input, select')) el.disabled = !oneOff;
+    $('newStaffWrap').hidden = !newStaff;
+    $('bookNewStaff').disabled = !newStaff;
+    $('bookTitle').required = oneOff;
+    $('bookAttendees').required = oneOff;
+    $('bookNewStaff').required = newStaff;
+    $('bookHint').textContent = oneOff
+      ? 'One-off bookings are made by hand. Cancel one and it disappears completely.'
+      : 'This books the next unscheduled session of that course.';
+  }
+  $('bookCourse').addEventListener('change', syncMode);
+  $('bookStaff').addEventListener('change', syncMode);
 
   document.querySelectorAll('.block').forEach((block) => {
     block.addEventListener('click', () => {
       const d = block.dataset;
       if (d.state === 'free') {
+        current = block;
         $('bookWhen').textContent = d.when;
         $('bookHall').textContent = d.hallName + ' - ' + d.capacity + ' seats';
         $('bookHallId').value = d.hall;
         $('bookDay').value = d.day;
         $('bookPeriod').value = d.period;
-        const select = $('bookCourse');
-        if (select) {
-          // Grey out courses that cannot fit, and pre-select the first one that does.
-          let firstFit = null;
-          for (const option of select.options) {
-            option.disabled = Number(option.dataset.size) > Number(d.capacity);
-            if (!option.disabled && firstFit === null) firstFit = option.value;
-          }
-          if (firstFit !== null) select.value = firstFit;
-        }
+        refreshOptions();
         bookDlg.showModal();
       } else {
         $('infoCourse').textContent = d.course;
@@ -148,10 +224,15 @@
         $('infoHall').textContent = d.hallName;
         $('infoTeacher').textContent = d.teacher;
         $('infoSeats').textContent = d.students + ' of ' + d.capacity + (d.state === 'full' ? ' (full)' : '');
-        $('infoBy').textContent = d.pinned === '1' ? 'You (manual booking)' : 'Auto-scheduler';
+        $('infoBy').textContent = d.pinned === '1' ? 'A person (manual booking)' : 'Auto-scheduler';
         $('infoCourseId').value = d.courseId;
         $('infoSession').value = d.session;
         $('infoDay').value = d.day;
+        $('moveCourse').value = d.courseId;        // the Move form starts on the current place
+        $('moveSession').value = d.session;
+        $('moveHall').value = d.hall;
+        $('moveDay').value = d.day;
+        $('movePeriod').value = d.period;
         infoDlg.showModal();
       }
     });
