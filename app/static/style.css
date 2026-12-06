@@ -77,7 +77,10 @@ form.inline { display: inline; }
 
 /* ---- the seat map ---- */
 .seatwrap { overflow-x: auto; padding-bottom: 0.5rem; }
-.seatmap { display: grid; gap: 10px; min-width: 780px; align-items: stretch; }
+/* .seatmap { display: grid; gap: 10px; min-width: 780px; align-items: stretch; } */
+.seatmap { display: grid; gap: 10px; min-width: 780px; align-items: stretch;
+           grid-template-columns: 150px repeat(4, minmax(0, 1fr)) 22px repeat(4, minmax(0, 1fr)); }
+
 .corner { font-family: var(--heading); font-size: 1.1rem; align-self: end; }
 .phead { text-align: center; line-height: 1.2; align-self: end; }
 .phead b { display: block; font-size: 0.85rem; }

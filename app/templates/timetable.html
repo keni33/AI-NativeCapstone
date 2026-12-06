@@ -33,7 +33,7 @@
    like the aisle on an airline seat map (it also marks the middle-of-day break). #}
 {% set aisle = (n_periods // 2) if n_periods >= 4 else 0 %}
 <div class="seatwrap">
-  <div class="seatmap" style="grid-template-columns: 150px {{ 'minmax(0,1fr) ' * aisle }}{{ '22px ' if aisle else '' }}{{ 'minmax(0,1fr) ' * (n_periods - aisle) }}">
+  <div class="seatmap">
     <div class="corner">{{ day_names[day] }}</div>
     {% for label in period_labels %}
       {% if aisle and loop.index0 == aisle %}<div class="aisle"></div>{% endif %}
@@ -65,7 +65,6 @@
   </div>
 </div>
 
-{# ---------- booking dialog (opens when a green block is clicked) ---------- #}
 {# ---------- booking dialog (opens when a GREEN block is clicked) ----------
    Two modes in one form:
      1. a ONE-OFF booking: any staff member, any event name, any head-count (the default), or
